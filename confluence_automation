@@ -1,0 +1,69 @@
+import requests
+from requests.auth import HTTPBasicAuth
+from bs4 import BeautifulSoup
+import pandas as pd
+import os
+
+# --- CONFIGURATION & SECURITY ---
+# Credentials should be stored as environment variables for security.
+# For local testing, you can replace [YOUR_USERNAME] with your actual ID.
+username = os.getenv('CONFLUENCE_USER', '[YOUR_USERNAME]')
+password = os.getenv('CONFLUENCE_PWD', '[YOUR_PASSWORD]')
+
+# Target Page ID
+page_id = '4550921021'
+
+# Target URL - Sanitize the domain to protect internal network mapping
+base_url = 'https://[INTERNAL_CONFLUENCE_DOMAIN]/pages/viewpage.action'
+url = f'{base_url}?pageId={page_id}'
+
+# Request Headers
+headers = {
+    'Content-Type': 'text/html',
+}
+
+def main():
+    try:
+        # 1. Fetch the HTML content using Basic Auth
+        print(f"Connecting to: {url}...")
+        response = requests.get(url=url, headers=headers, auth=HTTPBasicAuth(username, password))
+
+        # Check for successful connection
+        if response.status_code == 200:
+            html_content = response.text
+            soup = BeautifulSoup(html_content, 'html.parser')
+
+            # 2. Extract Data: Find the target table
+            table = soup.find('table')
+
+            if table:
+                table_content = table.get_text()
+                print('--- Raw Table Data Extracted ---')
+                
+                # 3. Data Transformation: Process table text into a structured DataFrame
+                # We split by newline and filter out empty strings
+                df = pd.DataFrame({'processed_data': [line for line in table_content.split('\n') if line.strip()]})
+
+                # 4. Table Manipulation: Append processed data as a new column to the HTML structure
+                table_rows = table.find_all('tr')
+                
+                # Ensure we have data for each row
+                for i, row in enumerate(table_rows):
+                    if i < len(df):
+                        new_cell = soup.new_tag('td')
+                        new_cell.string = str(df['processed_data'].iloc[i])
+                        row.append(new_cell)
+
+                print('--- Transformation Complete: New column appended to HTML structure ---')
+                print(table.prettify()[:500])  # Print a snippet of the new HTML
+            else:
+                print('Execution Alert: No table found on the target page.')
+
+        else:
+            print(f"Connection Error: Status {response.status_code}. Details: {response.text}")
+
+    except Exception as e:
+        print(f"An unexpected error occurred: {e}")
+
+if __name__ == "__main__":
+    main()
